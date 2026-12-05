@@ -32,8 +32,6 @@ unsigned char current_page = 0;
 unsigned char next_page = 1;
 unsigned long page_offsets[NUM_PAGES];
 
-union REGS regs;
-
 char *mode_dict[_VIDREGS_LEN] = {
     "80x25",
     "80x43",
@@ -43,8 +41,8 @@ char *mode_dict[_VIDREGS_LEN] = {
     "132x43",
     "132x50",
     "132x60",
-    "Mode 13h",
-    "Mode X",
+    "13h",
+    "X",
 };
 
 /* FUNCTIONS =============================================================== 
@@ -89,6 +87,16 @@ _vidTextRegs * getTXTModeRegs(VideoMode videomode){
 }
 
 _vidTextRegs * getCurrentTextMode(){
+    union REGS regs;
+    int mode;
+
+    regs.h.ah = 0x0F;
+    int386(0x10, &regs, &regs);
+
+    mode = regs.h.al;
+
+    printf("Mode: %d\n", mode);
+
     return &_vidregs[0];
 }
 
@@ -207,14 +215,14 @@ void displayVBEInfo(void){
         return;
     }
 
-    printf("\nVersion : %u.%u", vbe_info->version >> 8, vbe_info->version & 0xFF);
-    printf("\nOEM : %s", rm_ptr(vbe_info->oem));
-    printf("\nVideo memory : %u KB", (unsigned)vbe_info->video_memory * 64);
+    printf("Version : %u.%u\n", vbe_info->version >> 8, vbe_info->version & 0xFF);
+    printf("OEM : %s\n", rm_ptr(vbe_info->oem));
+    printf("Video memory : %u KB \n", (unsigned)vbe_info->video_memory * 64);
     if (vbe_info->version >= 0x0200) {
-        printf("\nSoftware Rev. : %04X", vbe_info->software_rev);
-        printf("\nVendor : %s", rm_ptr(vbe_info->vendor));
-        printf("\nProduct Name : %s", rm_ptr(vbe_info->product_name));
-        printf("\nProduct Rev. : %s", rm_ptr(vbe_info->product_rev));
+        printf("Software Rev. : %04X\n", vbe_info->software_rev);
+        printf("Vendor : %s\n", rm_ptr(vbe_info->vendor));
+        printf("Product Name : %s\n", rm_ptr(vbe_info->product_name));
+        printf("Product Rev. : %s\n", rm_ptr(vbe_info->product_rev));
     }
 }
 
@@ -224,6 +232,8 @@ void displayVBEInfo(void){
 /* ======================================================== */
 
 int setVideoMode13(){
+    union REGS regs;
+
     regs.x.eax = 0x0013;
     int386(0x10, &regs, &regs);
 
@@ -409,6 +419,7 @@ void clearBuffer(unsigned short *buffer){
 }
 
 int setTextMode(VideoMode videomode, bool clear){
+    union REGS regs;
 
     _vidTextRegs *regsdata = NULL;
 
@@ -496,33 +507,50 @@ int setVideoMode(VideoMode videomode, bool clear){
 
 #ifdef STANDALONE
 
+void printSampleText(){
+    printf("\n");
+    printf("Lorem ipsum dolor sit amet consectetur adipiscing elit.\n");
+    printf("Quisque faucibus ex sapien vitae pellentesque sem placerat.\n"); 
+    printf("In id cursus mi pretium tellus duis convallis.\n");
+}
+
 int main(){
     char key = 0;
     int i=0;
     int cflag = 0;
 
-    printf("\nText mode testing routine, by Vincebus Riveruptum. 2026");
+    printf("\nText mode testing routine, by Vincebus Riveruptum. 2026\n\n");
     
     if (!getVBEInfo())
-        fprintf(stderr, "\nVBE not available.");
+        fprintf(stderr, "VBE not available.\n");
 
     displayVBEInfo();
     
     printf("\nPress any key to cycle text mode...");
+
+    fflush(stdout);
+
+    key = getch();
+
+    setVideoMode(i, true);
     
     while(key != 27 ){ /* ESC*/
         i = i % _VIDREGS_LEN;
 
-        printf("\nMode %s - [%d]", mode_dict[i], i);
+        printf("Mode %s - [%d]\n", mode_dict[i], i);
+
+        printSampleText();
 
         key = getch();
 
         if(key == 27) continue;
         
-        cflag = setVideoMode(i,false);
+        cflag = setVideoMode(i, true);
 
         if(!cflag){
-            fprintf(stderr, "\nMode not supported.");
+            fprintf(stderr, "Mode not supported.\n");
+        }else{
+            /*getCurrentTextMode();*/
         }
 
         i++;
@@ -530,7 +558,7 @@ int main(){
 
     setTextMode(MODE_80X25, true);
 
-    printf("\n Test finished.");
+    printf("Test finished.\n");
 
     return 0;
 }
