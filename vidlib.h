@@ -84,17 +84,17 @@ extern VbeInfoStructure *vbe_info;
 extern unsigned short *textmemptr;
 extern unsigned char *graphmemptr;
 
-extern unsigned char VIDEO_COLS;
-extern unsigned char VIDEO_ROWS;
-extern unsigned char currentCursorX;
-extern unsigned char currentCursorY;
+extern unsigned char video_cols;
+extern unsigned char video_rows;
+extern unsigned char current_cursor_x;
+extern unsigned char current_cursor_y;
 
 extern unsigned char current_mode;
 
 extern bool enable_page_flipping;
-extern unsigned char currentPage;
-extern unsigned char nextPage;
-extern unsigned long pageOffsets[NUM_PAGES];
+extern unsigned char current_page;
+extern unsigned char next_page;
+extern unsigned long page_offsets[NUM_PAGES];
 
 /* PROTOYPES ===========================================================================*/
 
@@ -108,19 +108,19 @@ int setVideoMode13();
 int setVideoModeX(void);
 void modex_init(void);
 void setPage(unsigned char page);
-void modex_flipPage(void);
-void modex_clearScreen(void);
-void modex_selectPlane(unsigned char plane);
-void modex_putPixel(int x, int y, char color);
-unsigned char modex_getPixel(int x, int y);
-void modex_drawRect(
+void flipPageModeX(void);
+void clearScreenModeX(void);
+void selectPlaneModeX(unsigned char plane);
+void putPixelModeX(int x, int y, char color);
+unsigned char getPixelModeX(int x, int y);
+void drawRectModeX(
     unsigned int x1,
     unsigned int y1,
     unsigned int x2,
     unsigned int y2,
     unsigned char color
 );
-void modex_fillRect(
+void fillRectModeX(
     unsigned int x1,
     unsigned int y1,
     unsigned int x2,

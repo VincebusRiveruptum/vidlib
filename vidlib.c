@@ -20,17 +20,17 @@ static uint16_t vbe_sel = 0;   /* selector used to free it  */
 unsigned short *textmemptr = (unsigned short *)0xB8000;
 unsigned char *graphmemptr = (unsigned char *)0xA0000;
 
-unsigned char VIDEO_COLS = 80;
-unsigned char VIDEO_ROWS = 25;
-unsigned char currentCursorX = 0;
-unsigned char currentCursorY = 0;
+unsigned char video_cols = 80;
+unsigned char video_rows = 25;
+unsigned char current_cursor_x = 0;
+unsigned char current_cursor_y = 0;
 
 unsigned char current_mode = MODE_80X25;
 
 bool enable_page_flipping = true;
-unsigned char currentPage = 0;
-unsigned char nextPage = 1;
-unsigned long pageOffsets[NUM_PAGES];
+unsigned char current_page = 0;
+unsigned char next_page = 1;
+unsigned long page_offsets[NUM_PAGES];
 
 union REGS regs;
 
@@ -63,7 +63,7 @@ _vidTextRegs _vidregs[_VIDREGS_LEN] = {
     {0x4F02, 0x810C, 0x1112, 135, 60}   /* 135x60*/
 };
 
-_vidTextRegs * _get_txt_mode_regs(VideoMode videomode){
+_vidTextRegs * getTXTModeRegs(VideoMode videomode){
     switch(videomode){
         case MODE_80X25:
             return &_vidregs[0];
@@ -88,7 +88,7 @@ _vidTextRegs * _get_txt_mode_regs(VideoMode videomode){
     return &_vidregs[0];
 }
 
-_vidTextRegs * _get_current_txt_mode(){
+_vidTextRegs * getCurrentTextMode(){
     return &_vidregs[0];
 }
 
@@ -167,11 +167,11 @@ void registerOut(int controller, char index, unsigned char value) {
 }
 
 unsigned short getBufferSize(void){
-    return (unsigned short)(VIDEO_COLS * VIDEO_ROWS);
+    return (unsigned short)(video_cols * video_rows);
 }
 
 /* Retrives current adapter VBE info. */
-int get_vbe_info(void) {
+int getVBEInfo(void) {
     RMREGS rm;
     VbeInfoStructure *buf;
 
@@ -201,7 +201,7 @@ int get_vbe_info(void) {
     return 1;
 }
 
-void display_vbe_info(void){
+void displayVBEInfo(void){
     if(vbe_info == NULL){
         fprintf(stderr, "No VBE info available yet.\n");
         return;
@@ -243,10 +243,10 @@ int setVideoModeX(void){
     outpw(SEQU_ADDR, 0x0F02);
 
     for (i = 0; i < NUM_PAGES; i++) {
-        pageOffsets[i] = (unsigned long)i * PAGE_SIZE;
+        page_offsets[i] = (unsigned long)i * PAGE_SIZE;
     }
 
-    modex_clearScreen();
+    clearScreenModeX();
 
     /* TODO: Return cflag status */
     return 1;
@@ -255,7 +255,7 @@ int setVideoModeX(void){
 void setPage(unsigned char page){
     unsigned short start_addr = 0;
 
-    start_addr = (unsigned short)pageOffsets[page];
+    start_addr = (unsigned short)page_offsets[page];
 
     outpw(CRTC_ADDR, (unsigned short)(0x0C | (start_addr & 0xFF00)));
     outpw(
@@ -264,33 +264,33 @@ void setPage(unsigned char page){
     );
 }
 
-void modex_flipPage(void){
+void flipPageModeX(void){
     waitVsync();
-    setPage(nextPage);
-    currentPage = nextPage;
-    nextPage = (currentPage + 1) % NUM_PAGES;
+    setPage(next_page);
+    current_page = next_page;
+    next_page = (current_page + 1) % NUM_PAGES;
 }
 
-void modex_clearScreen(void){
+void clearScreenModeX(void){
     /* Map Mask = 0Fh: all 4 planes at once. 64KB per plane covers
        every page (NUM_PAGES * PAGE_SIZE = 48000 bytes). */
     outpw(SEQU_ADDR, 0x0F02);
     memset(graphmemptr, 0, 0x10000);
 }
 
-void modex_selectPlane(unsigned char plane){
+void selectPlaneModeX(unsigned char plane){
     outp(SEQU_ADDR, 0x02);
     outp(SEQU_ADDR + 1, (unsigned char)(0x01 << plane));
 }
 
-void modex_putPixel(int x, int y, char color){
+void putPixelModeX(int x, int y, char color){
     unsigned long offs = 0;
 
-    modex_selectPlane((unsigned char)(x & 3));
+    selectPlaneModeX((unsigned char)(x & 3));
 
     if (enable_page_flipping == 1) {
         offs = (unsigned long)((y << 6) + (y << 4) + (x >> 2)) +
-            pageOffsets[nextPage];
+            page_offsets[next_page];
     } else {
         offs = (unsigned long)((y << 6) + (y << 4) + (x >> 2));
     }
@@ -299,12 +299,12 @@ void modex_putPixel(int x, int y, char color){
     *(graphmemptr + offs) = (unsigned char) color;
 }
 
-unsigned char modex_getPixel(int x, int y){
+unsigned char getPixelModeX(int x, int y){
     unsigned long offs; 
 
     if (enable_page_flipping == 1) {
         offs = (unsigned long)((y << 6) + (y << 4) + (x >> 2)) +
-            pageOffsets[nextPage];
+            page_offsets[next_page];
     } else {
         offs = (unsigned long)((y << 6) + (y << 4) + (x >> 2));
     }
@@ -312,7 +312,7 @@ unsigned char modex_getPixel(int x, int y){
     return *(graphmemptr + offs);
 }
 
-void modex_drawRect(
+void drawRectModeX(
     unsigned int x1,
     unsigned int y1,
     unsigned int x2,
@@ -328,7 +328,7 @@ void modex_drawRect(
         for (i = x1; i < x2; i++) {
             if (enable_page_flipping == 1) {
                 offs = (unsigned long)((j << 6) + (j << 4) + (i >> 2)) +
-                    pageOffsets[nextPage];
+                    page_offsets[next_page];
             } else {
                 offs = (unsigned long)((j << 6) + (j << 4) + (i >> 2));
             }
@@ -343,7 +343,7 @@ void modex_drawRect(
     }
 }
 
-void modex_fillRect(
+void fillRectModeX(
     unsigned int x1,
     unsigned int y1,
     unsigned int x2,
@@ -360,7 +360,7 @@ void modex_fillRect(
     width_pixels = x2 - x1;
     width_bytes = width_pixels >> 2;
     start_x_byte = x1 >> 2;
-    page_offs = pageOffsets[nextPage];
+    page_offs = page_offsets[next_page];
 
     outp(SEQU_ADDR, 0x02);
     outp(SEQU_ADDR + 1, 0x0F);
@@ -412,7 +412,7 @@ int setTextMode(VideoMode videomode, bool clear){
 
     _vidTextRegs *regsdata = NULL;
 
-    regsdata = _get_txt_mode_regs(videomode);
+    regsdata = getTXTModeRegs(videomode);
 
     /* Set function AH=12h, AL=02h for 400 scandlines 
     regs.x.eax = 0x1202;
@@ -441,8 +441,8 @@ int setTextMode(VideoMode videomode, bool clear){
     int386(0x10, &regs, &regs);
 
     /* Set row and col sizes for metadata*/
-    VIDEO_COLS = regsdata->cols;
-    VIDEO_ROWS = regsdata->rows;
+    video_cols = regsdata->cols;
+    video_rows = regsdata->rows;
 
     current_mode = videomode;
 
@@ -452,9 +452,9 @@ int setTextMode(VideoMode videomode, bool clear){
 void putCursor(unsigned char x, unsigned char y){
     unsigned short temp = 0;
 
-    currentCursorX = x;
-    currentCursorY = y;
-    temp = (unsigned short)(currentCursorY * VIDEO_COLS + currentCursorX);
+    current_cursor_x = x;
+    current_cursor_y = y;
+    temp = (unsigned short)(current_cursor_y * video_cols + current_cursor_x);
 
     outp(0x3D4, 14);
     outp(0x3D5, (unsigned char)(temp >> 8));
@@ -503,10 +503,10 @@ int main(){
 
     printf("\nText mode testing routine, by Vincebus Riveruptum. 2026");
     
-    if (!get_vbe_info())
+    if (!getVBEInfo())
         fprintf(stderr, "\nVBE not available.");
 
-    display_vbe_info();
+    displayVBEInfo();
     
     printf("\nPress any key to cycle text mode...");
     
