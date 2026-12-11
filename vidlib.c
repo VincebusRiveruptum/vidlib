@@ -90,6 +90,8 @@ _vidTextRegs * getCurrentTextMode(){
     union REGS regs;
     int mode;
 
+    memset(&regs, 0, sizeof(union REGS));
+
     regs.h.ah = 0x0F;
     int386(0x10, &regs, &regs);
 
@@ -233,6 +235,8 @@ void displayVBEInfo(void){
 
 int setVideoMode13(){
     union REGS regs;
+
+    memset(&regs, 0, sizeof(union REGS));
 
     regs.x.eax = 0x0013;
     int386(0x10, &regs, &regs);
@@ -413,15 +417,17 @@ void clearBuffer(unsigned short *buffer){
 
     size = (int)getBufferSize();
     while (i < size) {
-        buffer[i] = ' ';
+        buffer[i] = 0x0720;
         i++;
     }
 }
 
 int setTextMode(VideoMode videomode, bool clear){
     union REGS regs;
-
+    
     _vidTextRegs *regsdata = NULL;
+    
+    memset(&regs, 0, sizeof(union REGS));
 
     regsdata = getTXTModeRegs(videomode);
 
@@ -476,7 +482,7 @@ void putCursor(unsigned char x, unsigned char y){
 int setVideoMode(VideoMode videomode, bool clear){
     int cflag;
 
-    if(videomode <= MODE_132X60){
+    if(videomode < MODE_13h){
         cflag = setTextMode(videomode, clear);
     }else{
         switch(videomode){
@@ -498,7 +504,7 @@ int setVideoMode(VideoMode videomode, bool clear){
         current_mode = 255;
     }
 
-    return 1;
+    return cflag;
 }
 
 /* ==================================================================*/
@@ -532,26 +538,21 @@ int main(){
 
     key = getch();
 
-    setVideoMode(i, true);
-    
     while(key != 27 ){ /* ESC*/
         i = i % _VIDREGS_LEN;
-
-        printf("Mode %s - [%d]\n", mode_dict[i], i);
-
-        printSampleText();
+        cflag = setVideoMode(i, true);
+        
+        if(!cflag){
+            printf("Mode %s - [%d]\n", mode_dict[i], i);
+            fprintf(stderr, "Mode not supported.\n");
+        }else{
+            printf("Mode %s - [%d]\n", mode_dict[i], i);
+            printSampleText();
+        }
 
         key = getch();
 
         if(key == 27) continue;
-        
-        cflag = setVideoMode(i, true);
-
-        if(!cflag){
-            fprintf(stderr, "Mode not supported.\n");
-        }else{
-            /*getCurrentTextMode();*/
-        }
 
         i++;
     }
