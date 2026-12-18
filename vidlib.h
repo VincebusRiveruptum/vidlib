@@ -1,5 +1,5 @@
-#ifndef PLATFORM_DOS_TEXT_H
-#define PLATFORM_DOS_TEXT_H
+#ifndef VIDLIB_H
+#define VIDLIB_H
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,45 +98,7 @@ extern unsigned long page_offsets[NUM_PAGES];
 
 /* PROTOYPES ===========================================================================*/
 
-int setTextMode(VideoMode textmode, bool clear);
-
-void unProtectCRTC(void);
-unsigned char registerIn(int, char);
-void registerOut(int, char, unsigned char);
-
-int setVideoMode13();
-int setVideoModeX(void);
-void modex_init(void);
 void setPage(unsigned char page);
-void flipPageModeX(void);
-void clearScreenModeX(void);
-void selectPlaneModeX(unsigned char plane);
-void putPixelModeX(int x, int y, char color);
-unsigned char getPixelModeX(int x, int y);
-void drawRectModeX(
-    unsigned int x1,
-    unsigned int y1,
-    unsigned int x2,
-    unsigned int y2,
-    unsigned char color
-);
-void fillRectModeX(
-    unsigned int x1,
-    unsigned int y1,
-    unsigned int x2,
-    unsigned int y2,
-    unsigned char color
-);
-void waitVsync(void);
-void setPal(
-    char color,
-    unsigned char r,
-    unsigned char g,
-    unsigned char b
-);
-
-/* TO REFACTOR */
-void _waitVsync_asm(void);
 
 /* Common ASM Pragmas */
 #pragma aux _waitVsync_asm = \
@@ -150,5 +112,40 @@ void _waitVsync_asm(void);
     "test al, 0x08" \
     "jz v_wait2" \
     modify [eax edx];
+    
+/* Top layer functions =================================================*/
+
+int getVBEInfo(void);
+int setVideoMode(VideoMode videomode, bool clear);
+void setPal(
+    char color,
+    unsigned char r,
+    unsigned char g,
+    unsigned char b
+);
+
+void clearBuffer(unsigned short *buffer);
+void putCursor(unsigned char x, unsigned char y);
+void putPixel();
+char getPixel();
+void drawRect(
+    unsigned int x1,
+    unsigned int y1,
+    unsigned int x2,
+    unsigned int y2,
+    unsigned char color
+);
+void fillRect(
+    unsigned int x1,
+    unsigned int y1,
+    unsigned int x2,
+    unsigned int y2,
+    unsigned char color
+);
+
+void waitVsync();
+
+unsigned short getBufferSize(void);
+
 
 #endif

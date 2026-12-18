@@ -46,19 +46,19 @@ char *mode_dict[_VIDREGS_LEN] = {
 };
 
 /* FUNCTIONS =============================================================== 
-    0x1114 -> 8x8 font 
-    0x1112 -> 8x16 font
+    0x1114 -> 8x16 font 
+    0x1112 -> 8x8 font
 */
 
 _vidTextRegs _vidregs[_VIDREGS_LEN] = {
     {0x1202, 0x30, 0x1114, 80, 25},     /* 80x25*/
     {0x1201, 0x30, 0x1112, 80, 43},     /* 80x43*/
     {0x1202, 0x30, 0x1112, 80, 50},     /* 80x50*/
-    {0x1202, 0x30, 0x1112, 80, 60},     /* 80x60*/
-    {0x4F02, 0x8109, 0x1112, 135, 25},  /* 135x25*/
-    {0x4F02, 0x810A, 0x1112, 135, 43},  /* 135x43*/
-    {0x4F02, 0x810B, 0x1112, 135, 50},  /* 135x50*/
-    {0x4F02, 0x810C, 0x1112, 135, 60}   /* 135x60*/
+    {0x4F02, 0x8108, 0x1112, 80, 60},   /* 80x60*/
+    {0x4F02, 0x8109, 0x1112, 132, 25},  /* 132x25*/
+    {0x4F02, 0x810A, 0x1112, 132, 43},  /* 132x43*/
+    {0x4F02, 0x810B, 0x1112, 132, 50},  /* 132x50*/
+    {0x4F02, 0x810C, 0x1112, 132, 60}   /* 132x60*/
 };
 
 _vidTextRegs * getTXTModeRegs(VideoMode videomode){
@@ -176,62 +176,49 @@ void registerOut(int controller, char index, unsigned char value) {
     outp(ATTR_ADDR, 0x20);  /* Allow screen writes */
 }
 
-unsigned short getBufferSize(void){
-    return (unsigned short)(video_cols * video_rows);
-}
+int setTextMode(VideoMode videomode, bool clear){
+    union REGS regs;
+    
+    _vidTextRegs *regsdata = NULL;
+    
+    memset(&regs, 0, sizeof(union REGS));
 
-/* Retrives current adapter VBE info. */
-int getVBEInfo(void) {
-    RMREGS rm;
-    VbeInfoStructure *buf;
+    regsdata = getTXTModeRegs(videomode);
 
-    vbe_info = NULL;
+    /* Set function AH=12h, AL=02h for 400 scandlines 
+    regs.x.eax = 0x1202;
+    */
+    regs.x.eax = regsdata->eax_scanlines;
 
-    if (!vbe_seg && !dpmi_dos_alloc(512 / 16, &vbe_seg, &vbe_sel))
-        return 0;
+    /* Set BL=30h for Select Vertical Res. subroutine. 
+    regs.h.bl = 0x1202;
+    */
+    regs.x.ebx = regsdata->ebx_vertres;
 
-    /* DOS/4GW: the first MB is identity-mapped (1:1) in the flat model. */
-    buf = (VbeInfoStructure *)((uint32_t)vbe_seg << 4);
-
-    memset(buf, 0, 512);
-    memcpy(buf->signature, "VBE2", 4);   /* request extended VBE 2.0+ info */
-
-    memset(&rm, 0, sizeof rm);
-    rm.eax = 0x4F00;
-    rm.es  = vbe_seg;
-    rm.edi = 0;
-
-    if (!dpmi_real_int(0x10, &rm) ||
-        (rm.eax & 0xFFFF) != 0x004F ||
-        memcmp(buf->signature, "VESA", 4) != 0) {
-        return 0;                              /* no VBE support */
+    int386(0x10, &regs, &regs);
+    
+    /* AX=0003h -> Clear screen, 0083h -> Do not clear. */
+    if(videomode < MODE_80X60){
+        regs.x.eax = 
+        (clear == true) ? 0x0003 : 0x0083;
+        int386(0x10, &regs, &regs);
     }
+    
+    /* AH=11h, AL=14h, Load 8x16h ROM font. */
+    regs.x.eax = regsdata->eax_fontsize;
 
-    vbe_info = buf;                            /* publish only if valid */
+    /* BL=0h Font block zero. */
+    regs.h.bl = 0x0;
+    int386(0x10, &regs, &regs);
+
+    /* Set row and col sizes for metadata*/
+    video_cols = regsdata->cols;
+    video_rows = regsdata->rows;
+
+    current_mode = videomode;
+
     return 1;
 }
-
-void displayVBEInfo(void){
-    if(vbe_info == NULL){
-        fprintf(stderr, "No VBE info available yet.\n");
-        return;
-    }
-
-    printf("Version : %u.%u\n", vbe_info->version >> 8, vbe_info->version & 0xFF);
-    printf("OEM : %s\n", rm_ptr(vbe_info->oem));
-    printf("Video memory : %u KB \n", (unsigned)vbe_info->video_memory * 64);
-    if (vbe_info->version >= 0x0200) {
-        printf("Software Rev. : %04X\n", vbe_info->software_rev);
-        printf("Vendor : %s\n", rm_ptr(vbe_info->vendor));
-        printf("Product Name : %s\n", rm_ptr(vbe_info->product_name));
-        printf("Product Rev. : %s\n", rm_ptr(vbe_info->product_rev));
-    }
-}
-
-/* ======================================================== */
-/* *
-    Mode 13 and X stuff                                     */
-/* ======================================================== */
 
 int setVideoMode13(){
     union REGS regs;
@@ -245,7 +232,7 @@ int setVideoMode13(){
     return 1;
 }
 
-int setVideoModeX(void){
+int setVideoModeX(){
     int i = 0;
 
     setVideoMode13();
@@ -278,14 +265,14 @@ void setPage(unsigned char page){
     );
 }
 
-void flipPageModeX(void){
+void flipPageModeX(){
     waitVsync();
     setPage(next_page);
     current_page = next_page;
     next_page = (current_page + 1) % NUM_PAGES;
 }
 
-void clearScreenModeX(void){
+void clearScreenModeX(){
     /* Map Mask = 0Fh: all 4 planes at once. 64KB per plane covers
        every page (NUM_PAGES * PAGE_SIZE = 48000 bytes). */
     outpw(SEQU_ADDR, 0x0F02);
@@ -386,7 +373,7 @@ void fillRectModeX(
     }
 }
 
-void waitVsync(void){
+void waitVsync(){
     _waitVsync_asm();
 }
 
@@ -407,76 +394,35 @@ void setPal(
 /* TOP LAYER FUNCTIONS                                      */
 /* ======================================================== */
 
-void clearBuffer(unsigned short *buffer){
-    int i = 0;
-    int size = 0;
+/* Retrives current adapter VBE info. */
+int getVBEInfo(void) {
+    RMREGS rm;
+    VbeInfoStructure *buf;
 
-    if (!buffer) {
-        return;
+    vbe_info = NULL;
+
+    if (!vbe_seg && !dpmi_dos_alloc(512 / 16, &vbe_seg, &vbe_sel))
+        return 0;
+
+    /* DOS/4GW: the first MB is identity-mapped (1:1) in the flat model. */
+    buf = (VbeInfoStructure *)((uint32_t)vbe_seg << 4);
+
+    memset(buf, 0, 512);
+    memcpy(buf->signature, "VBE2", 4);   /* request extended VBE 2.0+ info */
+
+    memset(&rm, 0, sizeof rm);
+    rm.eax = 0x4F00;
+    rm.es  = vbe_seg;
+    rm.edi = 0;
+
+    if (!dpmi_real_int(0x10, &rm) ||
+        (rm.eax & 0xFFFF) != 0x004F ||
+        memcmp(buf->signature, "VESA", 4) != 0) {
+        return 0;                              /* no VBE support */
     }
 
-    size = (int)getBufferSize();
-    while (i < size) {
-        buffer[i] = 0x0720;
-        i++;
-    }
-}
-
-int setTextMode(VideoMode videomode, bool clear){
-    union REGS regs;
-    
-    _vidTextRegs *regsdata = NULL;
-    
-    memset(&regs, 0, sizeof(union REGS));
-
-    regsdata = getTXTModeRegs(videomode);
-
-    /* Set function AH=12h, AL=02h for 400 scandlines 
-    regs.x.eax = 0x1202;
-    */
-    regs.x.eax = regsdata->eax_scanlines;
-
-    /* Set BL=30h for Select Vertical Res. subroutine. 
-    regs.h.bl = 0x1202;
-    */
-    regs.x.ebx = regsdata->ebx_vertres;
-
-    int386(0x10, &regs, &regs);
-    
-    /* AX=0003h -> Clear screen, 0083h -> Do not clear. */
-    if(videomode < 5){
-        regs.x.eax = 
-        (clear == true) ? 0x0003 : 0x0083;
-        int386(0x10, &regs, &regs);
-    }
-    
-    /* AH=11h, AL=14h, Load 8x16h ROM font. */
-    regs.x.eax = regsdata->eax_fontsize;
-
-    /* BL=0h Font block zero. */
-    regs.h.bl = 0x0;
-    int386(0x10, &regs, &regs);
-
-    /* Set row and col sizes for metadata*/
-    video_cols = regsdata->cols;
-    video_rows = regsdata->rows;
-
-    current_mode = videomode;
-
+    vbe_info = buf;                            /* publish only if valid */
     return 1;
-}
-
-void putCursor(unsigned char x, unsigned char y){
-    unsigned short temp = 0;
-
-    current_cursor_x = x;
-    current_cursor_y = y;
-    temp = (unsigned short)(current_cursor_y * video_cols + current_cursor_x);
-
-    outp(0x3D4, 14);
-    outp(0x3D5, (unsigned char)(temp >> 8));
-    outp(0x3D4, 15);
-    outp(0x3D5, (unsigned char)temp);
 }
 
 int setVideoMode(VideoMode videomode, bool clear){
@@ -493,7 +439,7 @@ int setVideoMode(VideoMode videomode, bool clear){
                 cflag = setVideoModeX();
                 break;
             default:
-                cflag = -1;
+                cflag = 0;
                 break;
         }
     }
@@ -507,6 +453,69 @@ int setVideoMode(VideoMode videomode, bool clear){
     return cflag;
 }
 
+void clearBuffer(unsigned short *buffer){
+    int i = 0;
+    int size = 0;
+
+    if (!buffer) {
+        return;
+    }
+
+    size = (int)getBufferSize();
+    while (i < size) {
+        buffer[i] = 0x0720;
+        i++;
+    }
+}
+
+void putCursor(unsigned char x, unsigned char y){
+    unsigned short temp = 0;
+
+    current_cursor_x = x;
+    current_cursor_y = y;
+    temp = (unsigned short)(current_cursor_y * video_cols + current_cursor_x);
+
+    outp(0x3D4, 14);
+    outp(0x3D5, (unsigned char)(temp >> 8));
+    outp(0x3D4, 15);
+    outp(0x3D5, (unsigned char)temp);
+}
+
+/* Draws pixel on screen */
+void putPixel(){
+    return;
+}
+
+/* Gets pixel on screen */
+char getPixel(){
+    return;
+}
+
+/* Draw rect */
+void drawRect(
+    unsigned int x1,
+    unsigned int y1,
+    unsigned int x2,
+    unsigned int y2,
+    unsigned char color
+){
+    return;
+}
+
+/* Fill rect */
+void fillRect(
+    unsigned int x1,
+    unsigned int y1,
+    unsigned int x2,
+    unsigned int y2,
+    unsigned char color
+){
+    return;
+}
+
+unsigned short getBufferSize(void){
+    return (unsigned short)(video_cols * video_rows);
+}
 /* ==================================================================*/
 /* ==================================================================*/
 /* ==================================================================*/
@@ -518,6 +527,23 @@ void printSampleText(){
     printf("Lorem ipsum dolor sit amet consectetur adipiscing elit.\n");
     printf("Quisque faucibus ex sapien vitae pellentesque sem placerat.\n"); 
     printf("In id cursus mi pretium tellus duis convallis.\n");
+}
+
+void displayVBEInfo(){
+    if(vbe_info == NULL){
+        fprintf(stderr, "No VBE info available yet.\n");
+        return;
+    }
+
+    printf("Version : %u.%u\n", vbe_info->version >> 8, vbe_info->version & 0xFF);
+    printf("OEM : %s\n", rm_ptr(vbe_info->oem));
+    printf("Video memory : %u KB \n", (unsigned)vbe_info->video_memory * 64);
+    if (vbe_info->version >= 0x0200) {
+        printf("Software Rev. : %04X\n", vbe_info->software_rev);
+        printf("Vendor : %s\n", rm_ptr(vbe_info->vendor));
+        printf("Product Name : %s\n", rm_ptr(vbe_info->product_name));
+        printf("Product Rev. : %s\n", rm_ptr(vbe_info->product_rev));
+    }
 }
 
 int main(){
