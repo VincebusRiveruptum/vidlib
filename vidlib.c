@@ -23,6 +23,7 @@ static uint16_t vbe_mode_sel = 0;   /* selector used to free it  */
 
 unsigned short *textmemptr = (unsigned short *)0xB8000;
 unsigned char *graphmemptr = (unsigned char *)0xA0000;
+unsigned char graph_aux_buffer[64000]; /* 13h double buffering*/
 
 unsigned char video_cols = 80;
 unsigned char video_rows = 25;
@@ -49,7 +50,31 @@ char *mode_dict[_VIDREGS_LEN] = {
     "X",
 };
 
+void (*fptrPutPixel)(unsigned int,unsigned int, unsigned char) = NULL;
+unsigned char (*fptrGetPixel)(unsigned int,unsigned int) = NULL;
+void (*fptrFlipPage)(void) = NULL;
+void (*fptrDrawRect)(
+    unsigned int,
+    unsigned int,
+    unsigned int,
+    unsigned int,
+    unsigned char
+) = NULL;
+void (*fptrFillRect)(
+    unsigned int,
+    unsigned int,
+    unsigned int,
+    unsigned int,
+    unsigned char
+) = NULL;
 
+static void clearScreenModeX(void);
+static int _clipRect(
+    unsigned int *x1,
+    unsigned int *y1,
+    unsigned int *x2,
+    unsigned int *y2
+);
 /* FUNCTIONS =============================================================== 
     0x1114 -> 8x16 font 
     0x1112 -> 8x8 font
@@ -189,6 +214,13 @@ void setTextMode(VideoMode videomode, bool clear){
     
     memset(&regs, 0, sizeof(union REGS));
 
+    /* No pixel drawing in text modes */
+    fptrPutPixel = NULL;
+    fptrGetPixel = NULL;
+    fptrFlipPage = NULL;
+    fptrDrawRect = NULL;
+    fptrFillRect = NULL;
+
     regsdata = getModeRegs(videomode);
 
     /* Set function AH=12h, AL=02h for 400 scandlines 
@@ -233,42 +265,85 @@ void setVideoMode13(){
     int386(0x10, &regs, &regs);    
 
     current_mode = MODE_13h;
-}
 
-void putPixelMode13(int x, int y, unsigned char color){
-    unsigned long offs = 0;
-
-    selectPlaneModeX((unsigned char)(x & 3));
-
-    if (enable_page_flipping == 1) {
-        offs = (unsigned long)((y << 6) + (y << 4) + (x >> 2)) +
-            page_offsets[next_page];
-    } else {
-        offs = (unsigned long)((y << 6) + (y << 4) + (x >> 2));
+    /*  Checks wether page_flipping is on or not for double
+        buffering...
+    */
+    if(enable_page_flipping){
+        memset(graph_aux_buffer, 0, 64000);
     }
 
-    /*v_putPixelASM(offs, (unsigned char)color);*/
-    *(graphmemptr + offs) = color;
+    setGraphFunctionPtr(MODE_13h);
 }
 
+void putPixelMode13(unsigned int x, unsigned int y, unsigned char color){
+    unsigned char *dst = NULL;
+
+    dst = enable_page_flipping ? graph_aux_buffer : graphmemptr;
+    dst[(y << 8) + (y << 6) + x] = color;          /* y * 320 + x */
+}
+
+/* Or double buffering better said ...*/
 void flipPageMode13(){
     waitVsync();
-    setPage(next_page);
-    current_page = next_page;
-    next_page = (current_page + 1) % NUM_PAGES;
+
+    if (!enable_page_flipping)
+        return;
+
+    memcpy(graphmemptr, graph_aux_buffer, 64000);
 }
 
-unsigned char getPixelMode13(int x, int y){
-    unsigned long offs; 
+unsigned char getPixelMode13(unsigned int x, unsigned int y){
+    unsigned char *src = NULL;
 
-    if (enable_page_flipping == 1) {
-        offs = (unsigned long)((y << 6) + (y << 4) + (x >> 2)) +
-            page_offsets[next_page];
-    } else {
-        offs = (unsigned long)((y << 6) + (y << 4) + (x >> 2));
+    src = enable_page_flipping ? graph_aux_buffer : graphmemptr;
+    return src[(y << 8) + (y << 6) + x];           /* y * 320 + x */
+}
+
+/* Fills [x1, x2) x [y1, y2), one memset per row. */
+void fillRectMode13(
+    unsigned int x1,
+    unsigned int y1,
+    unsigned int x2,
+    unsigned int y2,
+    unsigned char color
+) {
+    unsigned int y = 0;
+    unsigned char *dst = NULL;
+
+    if (!_clipRect(&x1, &y1, &x2, &y2))
+        return;
+
+    dst = enable_page_flipping ? graph_aux_buffer : graphmemptr;
+
+    for (y = y1; y < y2; y++) {
+        memset(dst + (y << 8) + (y << 6) + x1, color, x2 - x1);
     }
+}
 
-    return *(graphmemptr + offs);
+/* Outline of [x1, x2) x [y1, y2). */
+void drawRectMode13(
+    unsigned int x1,
+    unsigned int y1,
+    unsigned int x2,
+    unsigned int y2,
+    unsigned char color
+) {
+    unsigned int y = 0;
+    unsigned char *dst = NULL;
+
+    if (!_clipRect(&x1, &y1, &x2, &y2))
+        return;
+
+    dst = enable_page_flipping ? graph_aux_buffer : graphmemptr;
+
+    fillRectMode13(x1, y1, x2, y1 + 1, color);      /* top    */
+    fillRectMode13(x1, y2 - 1, x2, y2, color);      /* bottom */
+
+    for (y = y1; y < y2; y++) {
+        dst[(y << 8) + (y << 6) + x1] = color;      /* left   */
+        dst[(y << 8) + (y << 6) + x2 - 1] = color;  /* right  */
+    }
 }
 
 
@@ -299,12 +374,16 @@ void setGraphFunctionPtr(VideoMode mode){
             fptrPutPixel = &putPixelModeX;
             fptrGetPixel = &getPixelModeX;
             fptrFlipPage = &flipPageModeX;
+            fptrDrawRect = &drawRectModeX;
+            fptrFillRect = &fillRectModeX;
             break;
         case MODE_13h:
         default:
             fptrPutPixel = &putPixelMode13;
             fptrGetPixel = &getPixelMode13;
             fptrFlipPage = &flipPageMode13;
+            fptrDrawRect = &drawRectMode13;
+            fptrFillRect = &fillRectMode13;
             break;
     }
 }
@@ -329,7 +408,7 @@ void flipPageModeX(){
     next_page = (current_page + 1) % NUM_PAGES;
 }
 
-void clearScreenModeX(){
+static void clearScreenModeX(void){
     /* Map Mask = 0Fh: all 4 planes at once. 64KB per plane covers
        every page (NUM_PAGES * PAGE_SIZE = 48000 bytes). */
     outpw(SEQU_ADDR, 0x0F02);
@@ -341,7 +420,7 @@ void selectPlaneModeX(unsigned char plane){
     outp(SEQU_ADDR + 1, (unsigned char)(0x01 << plane));
 }
 
-void putPixelModeX(int x, int y, unsigned char color){
+void putPixelModeX(unsigned int x, unsigned int y, unsigned char color){
     unsigned long offs = 0;
 
     selectPlaneModeX((unsigned char)(x & 3));
@@ -357,7 +436,7 @@ void putPixelModeX(int x, int y, unsigned char color){
     *(graphmemptr + offs) = color;
 }
 
-unsigned char getPixelModeX(int x, int y){
+unsigned char getPixelModeX(unsigned int x, unsigned int y){
     unsigned long offs; 
 
     if (enable_page_flipping == 1) {
@@ -370,6 +449,7 @@ unsigned char getPixelModeX(int x, int y){
     return *(graphmemptr + offs);
 }
 
+/* Outline of [x1, x2) x [y1, y2). */
 void drawRectModeX(
     unsigned int x1,
     unsigned int y1,
@@ -377,30 +457,25 @@ void drawRectModeX(
     unsigned int y2,
     unsigned char color
 ) {
-    unsigned int i = 0;
-    unsigned int j = 0;
-    unsigned long offs = 0;
+    unsigned int y = 0;
 
-    /* TODO: Refactor for a 1D planar version */
-    for (j = y1; j < y2; j++) {
-        for (i = x1; i < x2; i++) {
-            if (enable_page_flipping == 1) {
-                offs = (unsigned long)((j << 6) + (j << 4) + (i >> 2)) +
-                    page_offsets[next_page];
-            } else {
-                offs = (unsigned long)((j << 6) + (j << 4) + (i >> 2));
-            }
+    if (!_clipRect(&x1, &y1, &x2, &y2))
+        return;
 
-            outp(SEQU_ADDR, 0x02);
-            outp(SEQU_ADDR + 1, 0x0F);
-            
-            /*v_putPixelASM(offs, (unsigned char)color);*/
-            *(graphmemptr + offs) = (unsigned char) color;
+    fillRectModeX(x1, y1, x2, y1 + 1, color);       /* top    */
+    fillRectModeX(x1, y2 - 1, x2, y2, color);       /* bottom */
 
-        }
+    for (y = y1; y < y2; y++) {
+        putPixelModeX(x1, y, color);                /* left   */
+        putPixelModeX(x2 - 1, y, color);            /* right  */
     }
 }
 
+/*
+    Fills [x1, x2) x [y1, y2). Each byte holds 4 pixels (one per plane),
+    so the first and last byte of every row are written with a partial
+    plane mask and the bytes in between with all planes at once.
+*/
 void fillRectModeX(
     unsigned int x1,
     unsigned int y1,
@@ -409,25 +484,65 @@ void fillRectModeX(
     unsigned char color
 ) {
     unsigned int y = 0;
-    unsigned int width_pixels = 0;
-    unsigned int width_bytes = 0;
-    unsigned int start_x_byte = 0;
+    unsigned int first_byte = 0;
+    unsigned int last_byte = 0;
+    unsigned int mid_bytes = 0;
     unsigned long page_offs = 0;
-    unsigned long row_offs = 0;
+    unsigned char left_mask = 0;
+    unsigned char right_mask = 0;
+    unsigned char *row = NULL;
 
-    width_pixels = x2 - x1;
-    width_bytes = width_pixels >> 2;
-    start_x_byte = x1 >> 2;
-    page_offs = page_offsets[next_page];
+    if (!_clipRect(&x1, &y1, &x2, &y2))
+        return;
 
-    outp(SEQU_ADDR, 0x02);
-    outp(SEQU_ADDR + 1, 0x0F);
+    first_byte = x1 >> 2;
+    last_byte = (x2 - 1) >> 2;
+    left_mask = (unsigned char)((0x0F << (x1 & 3)) & 0x0F);
+    right_mask = (unsigned char)(0x0F >> (3 - ((x2 - 1) & 3)));
+    page_offs = enable_page_flipping ? page_offsets[next_page] : 0;
+
+    if (first_byte == last_byte) {
+        left_mask &= right_mask;
+    } else {
+        mid_bytes = last_byte - first_byte - 1;
+    }
 
     for (y = y1; y < y2; y++) {
-        row_offs = page_offs + (y << 6) + (y << 4) + start_x_byte;
-        
-        memset((void*)(graphmemptr + row_offs), color, width_bytes);
+        row = graphmemptr + page_offs + (y << 6) + (y << 4);
+
+        outpw(SEQU_ADDR, (unsigned short)((left_mask << 8) | 0x02));
+        row[first_byte] = color;
+
+        if (first_byte == last_byte)
+            continue;
+
+        if (mid_bytes) {
+            outpw(SEQU_ADDR, 0x0F02);
+            memset(row + first_byte + 1, color, mid_bytes);
+        }
+
+        outpw(SEQU_ADDR, (unsigned short)((right_mask << 8) | 0x02));
+        row[last_byte] = color;
     }
+}
+
+/*
+    Clamps [x1, x2) x [y1, y2) to the screen.
+    Returns 0 when nothing is left to draw.
+*/
+static int _clipRect(
+    unsigned int *x1,
+    unsigned int *y1,
+    unsigned int *x2,
+    unsigned int *y2
+) {
+    if (*x2 > VID_WIDTH) *x2 = VID_WIDTH;
+    if (*y2 > VID_HEIGHT) *y2 = VID_HEIGHT;
+
+    if (*x1 >= *x2 || *y1 >= *y2)
+        return 0;
+
+    return 1;
 }
 
 void waitVsync(){
@@ -575,17 +690,26 @@ void putCursor(unsigned char x, unsigned char y){
 }
 
 /* Draws pixel on screen */
-void putPixel(int x, int y, unsigned char color){
+void putPixel(unsigned int x, unsigned int y, unsigned char color){
+    if (!fptrPutPixel)
+        return;
+
     fptrPutPixel(x, y, color);
 }
 
 /* Gets pixel on screen */
-char getPixel(int x, int y){
-    fptrGetPixel(x, y);;
+unsigned char getPixel(unsigned int x, unsigned int y){
+    if (!fptrGetPixel)
+        return 0;
+
+    return fptrGetPixel(x, y);
 }
 
 /* Flip page */
-void flipPage(){
+void flipPage(void){
+    if (!fptrFlipPage)
+        return;
+
     fptrFlipPage();
 }
 
@@ -597,7 +721,10 @@ void drawRect(
     unsigned int y2,
     unsigned char color
 ){
-    return;
+    if (!fptrDrawRect)
+        return;
+
+    fptrDrawRect(x1, y1, x2, y2, color);
 }
 
 /* Fill rect */
@@ -608,7 +735,10 @@ void fillRect(
     unsigned int y2,
     unsigned char color
 ){
-    return;
+    if (!fptrFillRect)
+        return;
+
+    fptrFillRect(x1, y1, x2, y2, color);
 }
 
 unsigned short getBufferSize(void){

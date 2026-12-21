@@ -128,43 +128,71 @@ extern unsigned char current_page;
 extern unsigned char next_page;
 extern unsigned long page_offsets[NUM_PAGES];
 
-void (*fptrPutPixel)(int,int, unsigned char);
-unsigned char (*fptrGetPixel)(int,int);
-void (*fptrFlipPage)(void);
+extern void (*fptrPutPixel)(unsigned int,unsigned int, unsigned char);
+extern unsigned char (*fptrGetPixel)(unsigned int,unsigned int);
+extern void (*fptrFlipPage)(void);
+extern void (*fptrDrawRect)(
+    unsigned int,
+    unsigned int,
+    unsigned int,
+    unsigned int,
+    unsigned char
+);
+extern void (*fptrFillRect)(
+    unsigned int,
+    unsigned int,
+    unsigned int,
+    unsigned int,
+    unsigned char
+);
 /* PROTOYPES ===========================================================================*/
 
 void setPage(unsigned char page);
-void clearScreenModeX();
 void setGraphFunctionPtr(VideoMode mode);
 
-void putPixelModeX(int x, int y, char color);
-unsigned char getPixelModeX(int x, int y);
+void putPixelModeX(unsigned int x, unsigned int y, unsigned char color);
+unsigned char getPixelModeX(unsigned int x, unsigned int y);
 void flipPageModeX();
+void drawRectModeX(
+    unsigned int x1,
+    unsigned int y1,
+    unsigned int x2,
+    unsigned int y2,
+    unsigned char color
+);
+void fillRectModeX(
+    unsigned int x1,
+    unsigned int y1,
+    unsigned int x2,
+    unsigned int y2,
+    unsigned char color
+);
 
-void putPixelMode13(int x, int y, char color);
-unsigned char getPixelMode13(int x, int y);
+void putPixelMode13(unsigned int x, unsigned int y, unsigned char color);
+unsigned char getPixelMode13(unsigned int x, unsigned int y);
 void flipPageMode13();
+void drawRectMode13(
+    unsigned int x1,
+    unsigned int y1,
+    unsigned int x2,
+    unsigned int y2,
+    unsigned char color
+);
+void fillRectMode13(
+    unsigned int x1,
+    unsigned int y1,
+    unsigned int x2,
+    unsigned int y2,
+    unsigned char color
+);
 
-/* Common ASM Pragmas
-#pragma aux _waitVsync_asm = \
-    "mov dx, 0x3DA" \
-    "v_wait1:" \
-    "in al, dx" \
-    "test al, 0x08" \
-    "jnz v_wait1" \
-    "v_wait2:" \
-    "in al, dx" \
-    "test al, 0x08" \
-    "jz v_wait2" \
-    modify [eax edx];
-*/    
 /* Top layer functions =================================================*/
 
 int checkVBEMode(VideoMode mode);
 int getVBEInfo(void);
 int setVideoMode(VideoMode videomode, bool clear);
 void setPal(
-    char color,
+    unsigned char color,
     unsigned char r,
     unsigned char g,
     unsigned char b
@@ -172,9 +200,9 @@ void setPal(
 
 void clearBuffer(unsigned short *buffer);
 void putCursor(unsigned char x, unsigned char y);
-void putPixel();
-char getPixel();
-void flipPage();
+void putPixel(unsigned int x, unsigned int y, unsigned char color);
+unsigned char getPixel(unsigned int x, unsigned int y);
+void flipPage(void);
 void drawRect(
     unsigned int x1,
     unsigned int y1,
