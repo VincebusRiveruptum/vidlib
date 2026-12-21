@@ -8,6 +8,7 @@
 
 #ifdef STANDALONE
 #include <conio.h>
+#include <time.h>
 #endif
 
 #include "dosmem.h"

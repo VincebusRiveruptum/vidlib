@@ -774,6 +774,18 @@ void displayVBEInfo(){
     }
 }
 
+void drawTestShapes(){
+    int i = 0;
+
+    for(i=0; i<512000; i++){
+        putPixel(
+            (unsigned int)((rand() % 320)), 
+            (unsigned int)((rand() % 160) + 40), 
+            15
+        );
+    }
+}
+
 void displayVBEModeInfo(){
     if(vbe_mode_info == NULL){
         fprintf(stderr, "No current VBE Mode info available yet.\n");
@@ -804,6 +816,10 @@ int main(){
     int i=0;
     int cflag = 0;
 
+    srand((unsigned)time(NULL));
+
+    enable_page_flipping = 0;
+
     printf("\nText mode testing routine, by Vincebus Riveruptum. 2026\n\n");
     
     if (!getVBEInfo())
@@ -829,6 +845,10 @@ int main(){
             printf("Mode %s - [%d]\n", mode_dict[i], i);
             printSampleText();
             displayVBEModeInfo();
+        }
+
+        if((i == MODE_13h) || (i == MODE_X)){
+            drawTestShapes();
         }
 
         key = getch();
