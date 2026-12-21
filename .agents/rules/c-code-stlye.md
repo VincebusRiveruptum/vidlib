@@ -18,10 +18,13 @@ For example: If the function resides in the 'VIDEO' module, then the function na
 
 ## Name conventions
 
-- Camel case only on module variable and function names, example: counterIndex, matchAccomulator, etc.
-- Snake case only used on the prefix on the variable/function module name part only when it's exportable/global, indicating the namespace. For example: ed_matchAccomulator., vid_bufferIndex, etc.
+- Camel case only on function names and variables insiede a function scope, example: counterIndex, matchAccomulator, etc.
+- Snake case only used on global variables and external variables. Prefix on the variable/function module name part only when it's exportable/global but prefix consideration is only inside main domain implementation, such on models inside the ENGINE folder of the project, is for identifying where it comose from, indicating the namespace. For example: ed_matchAccomulator., vid_bufferIndex, etc.
+- Generic domain libraries such a my own vidlib libraries inside DEPS or PLATFORM folders does not use this convention as they will wrapped inside an adapter or directly
+called.
 - Private functions must use the '_' prefix, also, they must be strictly used in-module only.
-- Constants and #define always in uppercase, also must follow the module prefix rule, however fully in Snake Case. For example: ED_MAX_BUFFER_LENGTH
+- Constants and #define or enum always in uppercase, also must follow the module prefix rule, however fully in Snake Case. For example: ED_MAX_BUFFER_LENGTH, the prefix
+also only applies to app domain modules.
 
 ## Files
 

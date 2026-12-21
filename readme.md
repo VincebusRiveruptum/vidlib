@@ -19,7 +19,7 @@ It supports:
 - Graphic modes:
     - Mode 13h
     - Mode X
-- Simple drawing functions (putCursor, putPixel, fastFill)
+- Simple drawing functions (putCursor, putPixel, fillRect)
 - Page flipping
 - VBE functions
 - Standalone main() testing
