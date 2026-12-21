@@ -24,15 +24,19 @@ typedef enum bool { false, true } bool ;
 #define _VIDREGS_LEN 10
 
 typedef enum VideoMode {
+    /* VGA modes */
     MODE_80X25,
     MODE_80X43,
     MODE_80X50,
+
+    /* Vesa text modes*/
     MODE_80X60,
     MODE_132X25,
     MODE_132X43,
     MODE_132X50,
     MODE_132X60,
 
+    /* VGA graph modes*/
     MODE_13h,
     MODE_X,
 } VideoMode;
@@ -41,7 +45,7 @@ extern char *mode_dict[_VIDREGS_LEN];
 
 typedef struct {
     int eax_scanlines;
-    int ebx_vertres; 
+    int ebx_vertres;        /* Also VBE Mode number */
     int eax_fontsize;
     int cols;
     int rows;
@@ -65,6 +69,33 @@ typedef struct {
 } VbeInfoStructure;         /* 512 bytes, fixed VBE layout */
 #pragma pack(pop)
 
+/*
+     Used by INT 10h 0x4F01 to obtain information about specified
+    video modes when VESA support is present.
+*/
+#pragma pack(push, 1)
+typedef struct {
+    uint16_t rModeAttrs;
+    unsigned char rWinAAttrs;
+    unsigned char rWinBAttrs;
+    uint16_t wWinGran;
+    uint16_t wWinSize;
+    uint16_t wWinASeg;
+    uint16_t wWinBSeg;
+    uint32_t pfWinFnPtr;
+    uint16_t wScanLineSiz;
+    uint16_t wHorizRes;
+    uint16_t wVertRes;
+    unsigned char bCharWide;
+    unsigned char bCharHigh;
+    unsigned char bPlaneCnt;
+    unsigned char bBitsPerPel;
+    unsigned char bBankCnt;
+    unsigned char bMemModel;
+    unsigned char bBankSize;
+} VbeModeInfo;
+#pragma pack(pop)
+
 /* CONSTANTS ===========================================================================*/
 /* VGA Regs */
 #define ATTR_ADDR 0x3c0
@@ -80,6 +111,7 @@ typedef struct {
 /* GLOBALS ================================================================= */
 
 extern VbeInfoStructure *vbe_info;
+extern VbeModeInfo *vbe_mode_info;
 
 extern unsigned short *textmemptr;
 extern unsigned char *graphmemptr;
@@ -96,11 +128,24 @@ extern unsigned char current_page;
 extern unsigned char next_page;
 extern unsigned long page_offsets[NUM_PAGES];
 
+void (*fptrPutPixel)(int,int, unsigned char);
+unsigned char (*fptrGetPixel)(int,int);
+void (*fptrFlipPage)(void);
 /* PROTOYPES ===========================================================================*/
 
 void setPage(unsigned char page);
+void clearScreenModeX();
+void setGraphFunctionPtr(VideoMode mode);
 
-/* Common ASM Pragmas */
+void putPixelModeX(int x, int y, char color);
+unsigned char getPixelModeX(int x, int y);
+void flipPageModeX();
+
+void putPixelMode13(int x, int y, char color);
+unsigned char getPixelMode13(int x, int y);
+void flipPageMode13();
+
+/* Common ASM Pragmas
 #pragma aux _waitVsync_asm = \
     "mov dx, 0x3DA" \
     "v_wait1:" \
@@ -112,9 +157,10 @@ void setPage(unsigned char page);
     "test al, 0x08" \
     "jz v_wait2" \
     modify [eax edx];
-    
+*/    
 /* Top layer functions =================================================*/
 
+int checkVBEMode(VideoMode mode);
 int getVBEInfo(void);
 int setVideoMode(VideoMode videomode, bool clear);
 void setPal(
@@ -128,6 +174,7 @@ void clearBuffer(unsigned short *buffer);
 void putCursor(unsigned char x, unsigned char y);
 void putPixel();
 char getPixel();
+void flipPage();
 void drawRect(
     unsigned int x1,
     unsigned int y1,

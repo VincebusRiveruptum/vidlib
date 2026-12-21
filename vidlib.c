@@ -13,9 +13,13 @@
 /* GLOBALS ================================================================= */
 
 VbeInfoStructure *vbe_info = NULL;
+VbeModeInfo *vbe_mode_info = NULL;
 
 static uint16_t vbe_seg = 0;   /* buffer real-mode segment  */
 static uint16_t vbe_sel = 0;   /* selector used to free it  */
+
+static uint16_t vbe_mode_seg = 0;   /* buffer real-mode segment  */
+static uint16_t vbe_mode_sel = 0;   /* selector used to free it  */
 
 unsigned short *textmemptr = (unsigned short *)0xB8000;
 unsigned char *graphmemptr = (unsigned char *)0xA0000;
@@ -45,6 +49,7 @@ char *mode_dict[_VIDREGS_LEN] = {
     "X",
 };
 
+
 /* FUNCTIONS =============================================================== 
     0x1114 -> 8x16 font 
     0x1112 -> 8x8 font
@@ -61,7 +66,7 @@ _vidTextRegs _vidregs[_VIDREGS_LEN] = {
     {0x4F02, 0x810C, 0x1112, 132, 60}   /* 132x60*/
 };
 
-_vidTextRegs * getTXTModeRegs(VideoMode videomode){
+_vidTextRegs * getModeRegs(VideoMode videomode){
     switch(videomode){
         case MODE_80X25:
             return &_vidregs[0];
@@ -176,14 +181,15 @@ void registerOut(int controller, char index, unsigned char value) {
     outp(ATTR_ADDR, 0x20);  /* Allow screen writes */
 }
 
-int setTextMode(VideoMode videomode, bool clear){
+void setTextMode(VideoMode videomode, bool clear){
     union REGS regs;
+    int result = 0;
     
     _vidTextRegs *regsdata = NULL;
     
     memset(&regs, 0, sizeof(union REGS));
 
-    regsdata = getTXTModeRegs(videomode);
+    regsdata = getModeRegs(videomode);
 
     /* Set function AH=12h, AL=02h for 400 scandlines 
     regs.x.eax = 0x1202;
@@ -200,8 +206,8 @@ int setTextMode(VideoMode videomode, bool clear){
     /* AX=0003h -> Clear screen, 0083h -> Do not clear. */
     if(videomode < MODE_80X60){
         regs.x.eax = 
-        (clear == true) ? 0x0003 : 0x0083;
-        int386(0x10, &regs, &regs);
+            (clear == true) ? 0x0003 : 0x0083;
+        int386(0x10, &regs, &regs);            
     }
     
     /* AH=11h, AL=14h, Load 8x16h ROM font. */
@@ -216,23 +222,57 @@ int setTextMode(VideoMode videomode, bool clear){
     video_rows = regsdata->rows;
 
     current_mode = videomode;
-
-    return 1;
 }
 
-int setVideoMode13(){
+void setVideoMode13(){
     union REGS regs;
 
     memset(&regs, 0, sizeof(union REGS));
 
     regs.x.eax = 0x0013;
-    int386(0x10, &regs, &regs);
+    int386(0x10, &regs, &regs);    
 
-    /* TODO: Return cflag status */
-    return 1;
+    current_mode = MODE_13h;
 }
 
-int setVideoModeX(){
+void putPixelMode13(int x, int y, unsigned char color){
+    unsigned long offs = 0;
+
+    selectPlaneModeX((unsigned char)(x & 3));
+
+    if (enable_page_flipping == 1) {
+        offs = (unsigned long)((y << 6) + (y << 4) + (x >> 2)) +
+            page_offsets[next_page];
+    } else {
+        offs = (unsigned long)((y << 6) + (y << 4) + (x >> 2));
+    }
+
+    /*v_putPixelASM(offs, (unsigned char)color);*/
+    *(graphmemptr + offs) = color;
+}
+
+void flipPageMode13(){
+    waitVsync();
+    setPage(next_page);
+    current_page = next_page;
+    next_page = (current_page + 1) % NUM_PAGES;
+}
+
+unsigned char getPixelMode13(int x, int y){
+    unsigned long offs; 
+
+    if (enable_page_flipping == 1) {
+        offs = (unsigned long)((y << 6) + (y << 4) + (x >> 2)) +
+            page_offsets[next_page];
+    } else {
+        offs = (unsigned long)((y << 6) + (y << 4) + (x >> 2));
+    }
+
+    return *(graphmemptr + offs);
+}
+
+
+void setVideoModeX(){
     int i = 0;
 
     setVideoMode13();
@@ -248,10 +288,27 @@ int setVideoModeX(){
     }
 
     clearScreenModeX();
+    current_mode = MODE_X;
 
-    /* TODO: Return cflag status */
-    return 1;
+    setGraphFunctionPtr(MODE_X);
 }
+
+void setGraphFunctionPtr(VideoMode mode){
+    switch(mode){
+        case MODE_X:
+            fptrPutPixel = &putPixelModeX;
+            fptrGetPixel = &getPixelModeX;
+            fptrFlipPage = &flipPageModeX;
+            break;
+        case MODE_13h:
+        default:
+            fptrPutPixel = &putPixelMode13;
+            fptrGetPixel = &getPixelMode13;
+            fptrFlipPage = &flipPageMode13;
+            break;
+    }
+}
+
 
 void setPage(unsigned char page){
     unsigned short start_addr = 0;
@@ -284,7 +341,7 @@ void selectPlaneModeX(unsigned char plane){
     outp(SEQU_ADDR + 1, (unsigned char)(0x01 << plane));
 }
 
-void putPixelModeX(int x, int y, char color){
+void putPixelModeX(int x, int y, unsigned char color){
     unsigned long offs = 0;
 
     selectPlaneModeX((unsigned char)(x & 3));
@@ -297,7 +354,7 @@ void putPixelModeX(int x, int y, char color){
     }
 
     /*v_putPixelASM(offs, (unsigned char)color);*/
-    *(graphmemptr + offs) = (unsigned char) color;
+    *(graphmemptr + offs) = color;
 }
 
 unsigned char getPixelModeX(int x, int y){
@@ -374,7 +431,8 @@ void fillRectModeX(
 }
 
 void waitVsync(){
-    _waitVsync_asm();
+    while(inp(STATUS_ADDR) & 0x08);
+    while(!(inp(STATUS_ADDR) & 0x08));
 }
 
 void setPal(
@@ -394,7 +452,46 @@ void setPal(
 /* TOP LAYER FUNCTIONS                                      */
 /* ======================================================== */
 
-/* Retrives current adapter VBE info. */
+/* Retrievs mode support and if succesful, returns mode infromation */
+/* Uses INT 0x10 - SUB 0x4F01                                       */
+int checkVBEMode(VideoMode mode){
+    int status = 0;
+    RMREGS rm;
+    int vidmode;
+    VbeModeInfo *tmp = NULL;
+
+    vbe_mode_info = NULL;
+
+    if((mode < MODE_80X60) || (mode >= MODE_13h))
+        return 1;
+
+    memset(&rm, 0, sizeof(rm));
+
+    vidmode = _vidregs[mode].ebx_vertres & 0x1FF;
+
+    if (!vbe_mode_seg && !dpmi_dos_alloc(512 / 16, &vbe_mode_seg, &vbe_mode_sel))
+        return 0;
+
+    tmp = (VbeModeInfo*)((uint32_t)vbe_mode_seg << 4);
+    memset(tmp, 0 , 512);
+
+    rm.eax = 0x4F01;
+    rm.ecx = vidmode;
+    rm.es = vbe_mode_seg;
+    rm.edi = 0;
+
+    dpmi_real_int(0x10, &rm);
+
+    status = (rm.eax & 0xFFFF) == 0x004F;
+    
+    if(status == 1)
+        vbe_mode_info = tmp;
+
+    return status;
+}
+
+/* Retrives current adapter VBE info.   */
+/* Uses INT 0x10 - SUB 0x4F00           */
 int getVBEInfo(void) {
     RMREGS rm;
     VbeInfoStructure *buf;
@@ -426,31 +523,27 @@ int getVBEInfo(void) {
 }
 
 int setVideoMode(VideoMode videomode, bool clear){
-    int cflag;
+    if(!checkVBEMode(videomode)){
+        fprintf(stderr, "Video mode not supported.\n");
+        return 0;
+    }
 
     if(videomode < MODE_13h){
-        cflag = setTextMode(videomode, clear);
+        setTextMode(videomode, clear);
     }else{
         switch(videomode){
             case MODE_13h:
-                cflag = setVideoMode13();
+                setVideoMode13();
                 break;
             case MODE_X:
-                cflag = setVideoModeX();
+                setVideoModeX();
                 break;
             default:
-                cflag = 0;
-                break;
+                return 0;
         }
     }
 
-    if(cflag){
-        current_mode = videomode;
-    }else{
-        current_mode = 255;
-    }
-
-    return cflag;
+    return 1;
 }
 
 void clearBuffer(unsigned short *buffer){
@@ -482,13 +575,18 @@ void putCursor(unsigned char x, unsigned char y){
 }
 
 /* Draws pixel on screen */
-void putPixel(){
-    return;
+void putPixel(int x, int y, unsigned char color){
+    fptrPutPixel(x, y, color);
 }
 
 /* Gets pixel on screen */
-char getPixel(){
-    return;
+char getPixel(int x, int y){
+    fptrGetPixel(x, y);;
+}
+
+/* Flip page */
+void flipPage(){
+    fptrFlipPage();
 }
 
 /* Draw rect */
@@ -546,6 +644,31 @@ void displayVBEInfo(){
     }
 }
 
+void displayVBEModeInfo(){
+    if(vbe_mode_info == NULL){
+        fprintf(stderr, "No current VBE Mode info available yet.\n");
+        return;
+    }
+
+    printf("rModeAttrs : %d\n", vbe_mode_info->rModeAttrs);
+    printf("rWinAAttrs : %d\n", vbe_mode_info->rWinAAttrs);
+    printf("rWinBAttrs : %d\n", vbe_mode_info->rWinBAttrs);
+    printf("wWinGran : %d\n", vbe_mode_info->wWinGran);
+    printf("wWinSize : %d\n", vbe_mode_info->wWinSize);
+    printf("wWinASeg : %d\n", vbe_mode_info->wWinASeg);
+    printf("wWinBSeg : %d\n", vbe_mode_info->wWinBSeg);
+    printf("pfWinFnPtr : 0x%08x\n", vbe_mode_info->pfWinFnPtr);
+    printf("wScanLineSiz : %d\n", vbe_mode_info->wScanLineSiz);
+    printf("wHorizRes : %d\n", vbe_mode_info->wHorizRes);
+    printf("wVertRes : %d\n", vbe_mode_info->wVertRes);
+    printf("bCharWide : %d\n", vbe_mode_info->bCharWide);
+    printf("bCharHigh : %d\n", vbe_mode_info->bCharHigh);
+    printf("bPlaneCnt : %d\n", vbe_mode_info->bPlaneCnt);
+    printf("bBankCnt : %d\n", vbe_mode_info->bBankCnt);
+    printf("bMemModel : %d\n", vbe_mode_info->bMemModel);
+    printf("bBankSize : %d\n", vbe_mode_info->bBankSize);
+}
+
 int main(){
     char key = 0;
     int i=0;
@@ -566,6 +689,7 @@ int main(){
 
     while(key != 27 ){ /* ESC*/
         i = i % _VIDREGS_LEN;
+        
         cflag = setVideoMode(i, true);
         
         if(!cflag){
@@ -574,6 +698,7 @@ int main(){
         }else{
             printf("Mode %s - [%d]\n", mode_dict[i], i);
             printSampleText();
+            displayVBEModeInfo();
         }
 
         key = getch();
@@ -584,6 +709,9 @@ int main(){
     }
 
     setTextMode(MODE_80X25, true);
+
+    dpmi_dos_free(vbe_sel);
+    dpmi_dos_free(vbe_mode_sel);
 
     printf("Test finished.\n");
 
