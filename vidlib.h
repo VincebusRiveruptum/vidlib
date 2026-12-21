@@ -156,15 +156,15 @@ unsigned char getPixelModeX(unsigned int x, unsigned int y);
 void flipPageModeX();
 void drawRectModeX(
     unsigned int x1,
-    unsigned int y1,
     unsigned int x2,
+    unsigned int y1,
     unsigned int y2,
     unsigned char color
 );
 void fillRectModeX(
     unsigned int x1,
-    unsigned int y1,
     unsigned int x2,
+    unsigned int y1,
     unsigned int y2,
     unsigned char color
 );
@@ -174,15 +174,15 @@ unsigned char getPixelMode13(unsigned int x, unsigned int y);
 void flipPageMode13();
 void drawRectMode13(
     unsigned int x1,
-    unsigned int y1,
     unsigned int x2,
+    unsigned int y1,
     unsigned int y2,
     unsigned char color
 );
 void fillRectMode13(
     unsigned int x1,
-    unsigned int y1,
     unsigned int x2,
+    unsigned int y1,
     unsigned int y2,
     unsigned char color
 );
@@ -206,15 +206,15 @@ unsigned char getPixel(unsigned int x, unsigned int y);
 void flipPage(void);
 void drawRect(
     unsigned int x1,
-    unsigned int y1,
     unsigned int x2,
+    unsigned int y1,
     unsigned int y2,
     unsigned char color
 );
 void fillRect(
     unsigned int x1,
-    unsigned int y1,
     unsigned int x2,
+    unsigned int y1,
     unsigned int y2,
     unsigned char color
 );

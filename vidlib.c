@@ -71,8 +71,8 @@ void (*fptrFillRect)(
 static void clearScreenModeX(void);
 static int _clipRect(
     unsigned int *x1,
-    unsigned int *y1,
     unsigned int *x2,
+    unsigned int *y1,
     unsigned int *y2
 );
 /* FUNCTIONS =============================================================== 
@@ -303,15 +303,15 @@ unsigned char getPixelMode13(unsigned int x, unsigned int y){
 /* Fills [x1, x2) x [y1, y2), one memset per row. */
 void fillRectMode13(
     unsigned int x1,
-    unsigned int y1,
     unsigned int x2,
+    unsigned int y1,
     unsigned int y2,
     unsigned char color
 ) {
     unsigned int y = 0;
     unsigned char *dst = NULL;
 
-    if (!_clipRect(&x1, &y1, &x2, &y2))
+    if (!_clipRect(&x1, &x2, &y1, &y2))
         return;
 
     dst = enable_page_flipping ? graph_aux_buffer : graphmemptr;
@@ -324,21 +324,21 @@ void fillRectMode13(
 /* Outline of [x1, x2) x [y1, y2). */
 void drawRectMode13(
     unsigned int x1,
-    unsigned int y1,
     unsigned int x2,
+    unsigned int y1,
     unsigned int y2,
     unsigned char color
 ) {
     unsigned int y = 0;
     unsigned char *dst = NULL;
 
-    if (!_clipRect(&x1, &y1, &x2, &y2))
+    if (!_clipRect(&x1, &x2, &y1, &y2))
         return;
 
     dst = enable_page_flipping ? graph_aux_buffer : graphmemptr;
 
-    fillRectMode13(x1, y1, x2, y1 + 1, color);      /* top    */
-    fillRectMode13(x1, y2 - 1, x2, y2, color);      /* bottom */
+    fillRectMode13(x1, x2, y1, y1 + 1, color);      /* top    */
+    fillRectMode13(x1, x2, y2 - 1, y2, color);      /* bottom */
 
     for (y = y1; y < y2; y++) {
         dst[(y << 8) + (y << 6) + x1] = color;      /* left   */
@@ -452,18 +452,18 @@ unsigned char getPixelModeX(unsigned int x, unsigned int y){
 /* Outline of [x1, x2) x [y1, y2). */
 void drawRectModeX(
     unsigned int x1,
-    unsigned int y1,
     unsigned int x2,
+    unsigned int y1,
     unsigned int y2,
     unsigned char color
 ) {
     unsigned int y = 0;
 
-    if (!_clipRect(&x1, &y1, &x2, &y2))
+    if (!_clipRect(&x1, &x2, &y1, &y2))
         return;
 
-    fillRectModeX(x1, y1, x2, y1 + 1, color);       /* top    */
-    fillRectModeX(x1, y2 - 1, x2, y2, color);       /* bottom */
+    fillRectModeX(x1, x2, y1, y1 + 1, color);       /* top    */
+    fillRectModeX(x1, x2, y2 - 1, y2, color);       /* bottom */
 
     for (y = y1; y < y2; y++) {
         putPixelModeX(x1, y, color);                /* left   */
@@ -478,8 +478,8 @@ void drawRectModeX(
 */
 void fillRectModeX(
     unsigned int x1,
-    unsigned int y1,
     unsigned int x2,
+    unsigned int y1,
     unsigned int y2,
     unsigned char color
 ) {
@@ -492,7 +492,7 @@ void fillRectModeX(
     unsigned char right_mask = 0;
     unsigned char *row = NULL;
 
-    if (!_clipRect(&x1, &y1, &x2, &y2))
+    if (!_clipRect(&x1, &x2, &y1, &y2))
         return;
 
     first_byte = x1 >> 2;
@@ -532,8 +532,8 @@ void fillRectModeX(
 */
 static int _clipRect(
     unsigned int *x1,
-    unsigned int *y1,
     unsigned int *x2,
+    unsigned int *y1,
     unsigned int *y2
 ) {
     if (*x2 > VID_WIDTH) *x2 = VID_WIDTH;
@@ -716,29 +716,29 @@ void flipPage(void){
 /* Draw rect */
 void drawRect(
     unsigned int x1,
-    unsigned int y1,
     unsigned int x2,
+    unsigned int y1,
     unsigned int y2,
     unsigned char color
 ){
     if (!fptrDrawRect)
         return;
 
-    fptrDrawRect(x1, y1, x2, y2, color);
+    fptrDrawRect(x1, x2, y1, y2, color);
 }
 
 /* Fill rect */
 void fillRect(
     unsigned int x1,
-    unsigned int y1,
     unsigned int x2,
+    unsigned int y1,
     unsigned int y2,
     unsigned char color
 ){
     if (!fptrFillRect)
         return;
 
-    fptrFillRect(x1, y1, x2, y2, color);
+    fptrFillRect(x1, x2, y1, y2, color);
 }
 
 unsigned short getBufferSize(void){
@@ -784,6 +784,9 @@ void drawTestShapes(){
             15
         );
     }
+
+    drawRect(100,180,30,90, 8);
+    drawRect(190,280,70,150, 5);
 }
 
 void displayVBEModeInfo(){
