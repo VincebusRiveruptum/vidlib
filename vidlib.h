@@ -13,7 +13,8 @@
 
 #include "dosmem.h"
 
-#ifndef (__cplusplus) && bool
+#if defined (bool) && (__cplusplus)
+#else
 typedef enum bool { false, true } bool ;
 #endif
 
