@@ -68,7 +68,9 @@ void (*fptrFillRect)(
     unsigned char
 ) = NULL;
 
-static void clearScreenModeX(void);
+void (*fptrClearScreen)(unsigned char) = NULL;
+
+static void _clearVramModeX(void);
 static int _clipRect(
     unsigned int *x1,
     unsigned int *x2,
@@ -220,6 +222,7 @@ void setTextMode(VideoMode videomode, bool clear){
     fptrFlipPage = NULL;
     fptrDrawRect = NULL;
     fptrFillRect = NULL;
+    fptrClearScreen = NULL;
 
     regsdata = getModeRegs(videomode);
 
@@ -293,6 +296,14 @@ void flipPageMode13(){
     memcpy(graphmemptr, graph_aux_buffer, 64000);
 }
 
+/* Clears the back buffer with double buffering, otherwise the screen. */
+void clearScreenMode13(unsigned char color){
+    unsigned char *dst = NULL;
+
+    dst = enable_page_flipping ? graph_aux_buffer : graphmemptr;
+    memset(dst, color, VID_WIDTH * VID_HEIGHT);
+}
+
 unsigned char getPixelMode13(unsigned int x, unsigned int y){
     unsigned char *src = NULL;
 
@@ -362,7 +373,7 @@ void setVideoModeX(){
         page_offsets[i] = (unsigned long)i * PAGE_SIZE;
     }
 
-    clearScreenModeX();
+    _clearVramModeX();
     current_mode = MODE_X;
 
     setGraphFunctionPtr(MODE_X);
@@ -376,6 +387,7 @@ void setGraphFunctionPtr(VideoMode mode){
             fptrFlipPage = &flipPageModeX;
             fptrDrawRect = &drawRectModeX;
             fptrFillRect = &fillRectModeX;
+            fptrClearScreen = &clearScreenModeX;
             break;
         case MODE_13h:
         default:
@@ -384,6 +396,7 @@ void setGraphFunctionPtr(VideoMode mode){
             fptrFlipPage = &flipPageMode13;
             fptrDrawRect = &drawRectMode13;
             fptrFillRect = &fillRectMode13;
+            fptrClearScreen = &clearScreenMode13;
             break;
     }
 }
@@ -408,11 +421,25 @@ void flipPageModeX(){
     next_page = (current_page + 1) % NUM_PAGES;
 }
 
-static void clearScreenModeX(void){
+static void _clearVramModeX(void){
     /* Map Mask = 0Fh: all 4 planes at once. 64KB per plane covers
        every page (NUM_PAGES * PAGE_SIZE = 48000 bytes). */
     outpw(SEQU_ADDR, 0x0F02);
     memset(graphmemptr, 0, 0x10000);
+}
+
+/*
+    Clears the page being drawn: the back page with page flipping,
+    otherwise page 0. Map Mask 0Fh writes the 4 planes at once, so
+    PAGE_SIZE bytes cover the 320x200 pixels of one page.
+*/
+void clearScreenModeX(unsigned char color){
+    unsigned long page_offs = 0;
+
+    page_offs = enable_page_flipping ? page_offsets[next_page] : 0;
+
+    outpw(SEQU_ADDR, 0x0F02);
+    memset(graphmemptr + page_offs, color, PAGE_SIZE);
 }
 
 void selectPlaneModeX(unsigned char plane){
@@ -713,6 +740,14 @@ void flipPage(void){
     fptrFlipPage();
 }
 
+/* Clear screen */
+void clearScreen(unsigned char color){
+    if (!fptrClearScreen)
+        return;
+
+    fptrClearScreen(color);
+}
+
 /* Draw rect */
 void drawRect(
     unsigned int x1,
@@ -776,17 +811,93 @@ void displayVBEInfo(){
 
 void drawTestShapes(){
     int i = 0;
+    clock_t start, end;
+    float angle;
+    unsigned long page_offs = 0;
 
-    for(i=0; i<512000; i++){
-        putPixel(
-            (unsigned int)((rand() % 320)), 
-            (unsigned int)((rand() % 160) + 40), 
-            15
-        );
+    if(current_mode == MODE_X){
+        page_offs = enable_page_flipping ? page_offsets[0] : 0;
+
+        outpw(SEQU_ADDR, 0x0F02);
+        memset(graphmemptr + page_offs, 0, PAGE_SIZE);
+
+        page_offs = enable_page_flipping ? page_offsets[1] : 0;
+
+        outpw(SEQU_ADDR, 0x0F02);
+        memset(graphmemptr + page_offs, 0, PAGE_SIZE);
+
+        page_offs = enable_page_flipping ? page_offsets[2] : 0;
+
+        outpw(SEQU_ADDR, 0x0F02);
+        memset(graphmemptr + page_offs, 0, PAGE_SIZE);
+
+        page_offs = enable_page_flipping ? page_offsets[3] : 0;
+
+        outpw(SEQU_ADDR, 0x0F02);
+        memset(graphmemptr + page_offs, 0, PAGE_SIZE);
+    }else{
+        clearScreen(0);
     }
 
+    for(i=0; i<64000; i++){
+        putPixel(
+            (unsigned int)((rand() % 320)), 
+            (unsigned int)((rand() % 200)), 
+            15
+        );
+
+        if ((i % 320) == 0)      /* 320 píxeles por fotograma */
+            flipPage();
+    }
+    flipPage();
+
+    /* Animation test - page flipping - double buffering */
+    start = clock();
+
+    i=0;
+    
+    clearScreen(15);
+
+    do{
+        angle = i * (3.14159 / 180);
+        putPixel(
+            ((70*sin(angle))+160), 
+            ((70*cos(angle))+100), 
+            6
+        );
+        putPixel(
+            ((70*sin(angle))+160)-1, 
+            ((70*cos(angle))+100), 
+            6
+        );
+        putPixel(
+            ((70*sin(angle))+160)+1, 
+            ((70*cos(angle))+100), 
+            6
+        );
+        putPixel(
+            ((70*sin(angle))+160), 
+            ((70*cos(angle))+100)-1, 
+            6
+        );
+        putPixel(
+            ((70*sin(angle))+160), 
+            ((70*cos(angle))+100)+1, 
+            6
+        );
+
+        end = clock();
+        i = i % 360;
+        i++;
+
+        flipPage();
+        clearScreen(15);
+    }while(end < (start + (6 * CLOCKS_PER_SEC)));
+    
+    
     drawRect(100,180,30,90, 8);
     drawRect(190,280,70,150, 5);
+    flipPage();
 }
 
 void displayVBEModeInfo(){
@@ -821,7 +932,7 @@ int main(){
 
     srand((unsigned)time(NULL));
 
-    enable_page_flipping = 0;
+    enable_page_flipping = 1;
 
     printf("\nText mode testing routine, by Vincebus Riveruptum. 2026\n\n");
     

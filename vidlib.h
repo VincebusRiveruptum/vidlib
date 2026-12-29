@@ -9,6 +9,7 @@
 #ifdef STANDALONE
 #include <conio.h>
 #include <time.h>
+#include <math.h>
 #endif
 
 #include "dosmem.h"
@@ -116,6 +117,7 @@ extern VbeModeInfo *vbe_mode_info;
 
 extern unsigned short *textmemptr;
 extern unsigned char *graphmemptr;
+extern unsigned char graph_aux_buffer[64000];
 
 extern unsigned char video_cols;
 extern unsigned char video_rows;
@@ -146,6 +148,7 @@ extern void (*fptrFillRect)(
     unsigned int,
     unsigned char
 );
+extern void (*fptrClearScreen)(unsigned char);
 /* PROTOYPES ===========================================================================*/
 
 void setPage(unsigned char page);
@@ -154,6 +157,7 @@ void setGraphFunctionPtr(VideoMode mode);
 void putPixelModeX(unsigned int x, unsigned int y, unsigned char color);
 unsigned char getPixelModeX(unsigned int x, unsigned int y);
 void flipPageModeX();
+void clearScreenModeX(unsigned char color);
 void drawRectModeX(
     unsigned int x1,
     unsigned int x2,
@@ -172,6 +176,7 @@ void fillRectModeX(
 void putPixelMode13(unsigned int x, unsigned int y, unsigned char color);
 unsigned char getPixelMode13(unsigned int x, unsigned int y);
 void flipPageMode13();
+void clearScreenMode13(unsigned char color);
 void drawRectMode13(
     unsigned int x1,
     unsigned int x2,
@@ -204,6 +209,7 @@ void putCursor(unsigned char x, unsigned char y);
 void putPixel(unsigned int x, unsigned int y, unsigned char color);
 unsigned char getPixel(unsigned int x, unsigned int y);
 void flipPage(void);
+void clearScreen(unsigned char color);
 void drawRect(
     unsigned int x1,
     unsigned int x2,
